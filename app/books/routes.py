@@ -9,10 +9,8 @@ from app.auth.security import get_current_user
 
 books_router = APIRouter(prefix="/books")
 
-xd = get_current_user
-
-@books_router.get("/", response_model=List[BookList]) 
-async def list_books(db: AsyncSession = Depends(get_db_session), security= Depends(xd)):
+@books_router.get("", response_model=List[BookList]) 
+async def list_books(db: AsyncSession = Depends(get_db_session), security= Depends(get_current_user)):
     books = await get_books_services(db)
     return books
 

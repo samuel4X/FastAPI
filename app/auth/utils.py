@@ -1,7 +1,6 @@
 from fastapi import HTTPException, status
 import jwt
 import uuid
-import logging
 from datetime import datetime, timezone
 from datetime import timedelta
 from passlib.context import CryptContext
@@ -20,15 +19,17 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_token(
     user_id: str,
+    user_email: str = None,
     expires: timedelta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE),
     token_type: str = "access"
 ) -> str:
 
     payload = {
         "sub": user_id,
+        "email": user_email,
         "type": token_type,
         "exp": datetime.now(timezone.utc) + expires,
-        "jti": str(uuid.uuid4()),
+        "jti": str(uuid.uuid4())
     }
 
     return jwt.encode(
@@ -44,7 +45,7 @@ def decode_token(token: str) -> dict:
         algorithms=[settings.ALGORITHM],
     )
 
-def validate_access_token(token: str) -> dict:
+async def validate_access_token(token: str) -> dict:
     try:
         payload = decode_token(token)
 
@@ -68,17 +69,23 @@ def validate_access_token(token: str) -> dict:
             detail="Invalid token"
         )
 
-def validate_refresh_token(token: str):
+async def validate_refresh_token(token: str, redis) -> dict:
     try:
         payload = decode_token(token)
 
         if payload.get("type") != "refresh":
             raise HTTPException(status_code=401, detail="Invalid token type")
+        
+        jti = payload["jti"]
+
+        exists = await redis.get(f"refresh:{jti}")
+        if not exists:
+            raise HTTPException(401, "Token revoked or reused")
 
         return payload
 
     except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Refresh token expired")
+        raise HTTPException(401, "Refresh token expired")
 
     except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid refresh token")
+        raise HTTPException(401, "Invalid refresh token")
